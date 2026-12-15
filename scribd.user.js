@@ -1,7 +1,8 @@
 // ==UserScript==
 // @name         Scribd Downloader Ultra
 // @namespace    https://github.com/AllLiveSupport
-// @version      3.5
+// @version      3.6
+// @require      https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js
 // @description  Intelligent multi-mode downloader for Scribd. Distinguishes between Scanned/Image Books (exact page aspect ratio, landscape/portrait matching, zero A4 margins) and DOCX/Text Vector documents.
 // @author       AllLiveSupport
 // @match        https://www.scribd.com/doc/*
@@ -26,8 +27,59 @@
     // Create Floating Launcher Button
     const btn = document.createElement('button');
     btn.id = 'sd-launcher-btn';
-    btn.innerHTML = '&#11015; Download';
-    btn.title = 'Toggle Scribd Downloader Ultra';
+    const languages = ['en', 'zh', 'tr'];
+    const messages = {
+        download: ["Download","下载","İndir"],
+        active: ["✓ Content mode active","✓ 已启用内容模式","✓ İçerik modu etkin"],
+        switchMode: ["⚡ Switch to content mode","⚡ 切换到内容模式","⚡ İçerik moduna geç"],
+        type: ["Detected type","文档类型","Belge türü"],
+        text: ["Text / DOCX","文字 / DOCX","Metin / DOCX"],
+        book: ["Illustrated book","图文书籍","Resimli kitap"],
+        mode: ["Download mode","下载模式","İndirme modu"],
+        pdf: ["Full-page PDF","整页 PDF","Tam sayfa PDF"],
+        defaultMode: ["Default","默认","Varsayılan"],
+        print: ["Browser print","浏览器打印","Tarayıcıdan yazdır"],
+        images: ["Separate images","逐页图片","Ayrı görseller"],
+        first: ["Start page","起始页","Başlangıç sayfası"],
+        last: ["End page","结束页","Son sayfa"],
+        doc: ["Document","文档","Belge"],
+        ready: ["Ready","就绪","Hazır"],
+        start: ["Start download","开始下载","İndirmeyi başlat"],
+        pause: ["Pause","暂停","Duraklat"],
+        resume: ["Resume","继续","Devam et"],
+        done: ["Completed","已完成","Tamamlandı"],
+        reprint: ["Open print dialog","打开打印窗口","Yazdırma penceresini aç"],
+        jspdfHint: ["Save full pages as images in a PDF. Text cannot be selected.","将整页图文保存为 PDF，文字不可选中。","Sayfaları PDF içinde resim olarak kaydeder. Metin seçilemez."],
+        printHint: ["Use browser printing for text and tables.","适合文字和表格，可在打印窗口保存为 PDF。","Metin ve tablolar için tarayıcıdan yazdırın."],
+        imagesHint: ["Save each page image as a JPG.","逐页保存 JPG 图片。","Her sayfanın görselini JPG olarak kaydedin."],
+        page: ["Page {0} / {1}","第 {0} 页，共 {1} 页","Sayfa {0} / {1}"],
+        missing: ["Document ID missing.","未找到文档 ID。","Belge kimliği bulunamadı."],
+        empty: ["No pages captured.","未获取到任何页面。","Hiçbir sayfa alınamadı."],
+        build: ["Creating PDF ({0} pages)…","正在生成 PDF，共 {0} 页…","PDF oluşturuluyor ({0} sayfa)…"],
+        adding: ["Adding page {0} / {1}…","正在写入第 {0} 页，共 {1} 页…","Sayfa ekleniyor {0} / {1}…"],
+        saving: ["Saving PDF…","正在保存 PDF…","PDF kaydediliyor…"],
+        printing: ["Opening print dialog…","正在打开打印窗口…","Yazdırma penceresi açılıyor…"],
+        processing: ["Processing page {0}…","正在处理第 {0} 页…","Sayfa {0} işleniyor…"],
+        failed: ["Page {0} failed. Resume to retry.","第 {0} 页加载失败，点击继续重试。","Sayfa {0} yüklenemedi. Tekrar denemek için devam edin."],
+        render: ["Page {0} could not be rendered. Retry or use Print.","第 {0} 页渲染失败，请重试或使用打印模式。","Sayfa {0} oluşturulamadı. Tekrar deneyin veya yazdırın."],
+        captured: ["Page {0} captured ({1} total)","已获取第 {0} 页，累计 {1} 页","Sayfa {0} alındı (toplam {1})"],
+        jpg: ["Saving JPG for page {0}…","正在保存第 {0} 页 JPG…","Sayfa {0} JPG olarak kaydediliyor…"],
+        paused: ["Paused","已暂停","Duraklatıldı"],
+        prompt: ["Switch to content mode? This reloads the page. Cancel to stay here.","切换到内容模式会重新加载页面。是否切换？取消可留在当前页面。","İçerik moduna geçilsin mi? Sayfa yenilenir. Burada kalmak için iptal edin."],
+        starting: ["Starting download…","正在开始下载…","İndirme başlatılıyor…"],
+    };
+    let language = navigator.language.split('-')[0];
+    try { language = localStorage.getItem('sd-language') || language; } catch {}
+    if (!languages.includes(language)) language = 'en';
+    function t(key, ...args) {
+        return messages[key][languages.indexOf(language)].replace(/{(d+)}/g, (_, i) => args[i]);
+    }
+    function renderLauncher() {
+        btn.textContent = '⬇ ' + t('download');
+        btn.title = t('download');
+    }
+    renderLauncher();
+
     btn.style.position = 'fixed';
     btn.style.bottom = '20px';
     btn.style.right = '20px';
@@ -192,7 +244,7 @@
                 const embedUrl = `https://www.scribd.com/embeds/${docId}/content`;
                 window.location.href = embedUrl;
             } else {
-                alert('Could not detect document ID from URL.');
+                alert(t('missing'));
             }
         }
 
@@ -259,34 +311,35 @@
 
         panel.innerHTML = `
             <div style="display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #333;padding-bottom:8px;margin-bottom:12px;">
-                <h3 style="margin:0;color:#1abc9c;font-size:14px;font-weight:bold;letter-spacing:0.5px;">SCRIBD DOWNLOADER <span style="font-size:10px;background:#1abc9c;color:#111;padding:2px 5px;border-radius:3px;font-weight:bold;">v3.5 ULTRA</span></h3>
+                <h3 style="margin:0;color:#1abc9c;font-size:14px;font-weight:bold;letter-spacing:0.5px;">SCRIBD DOWNLOADER<br><span style="display:inline-block;white-space:nowrap;margin-top:4px;font-size:10px;background:#1abc9c;color:#111;padding:2px 5px;border-radius:3px;font-weight:bold;">v3.6 ULTRA</span></h3>
+                <select id="sd-language" aria-label="Language" style="background:#333;color:white"><option value="zh">简体中文</option><option value="en">English</option><option value="tr">Türkçe</option></select>
                 <button id="sd-close" style="background:none;border:none;color:#888;cursor:pointer;font-size:16px;font-weight:bold;line-height:1;">&times;</button>
             </div>
             
             <button id="sd-content" ${inContentMode ? 'disabled' : ''} style="width:100%;background:${inContentMode ? '#27ae60' : '#e67e22'};color:#fff;border:none;padding:9px;cursor:${inContentMode ? 'not-allowed' : 'pointer'};font-weight:bold;font-size:11px;border-radius:5px;margin-bottom:10px;opacity:${inContentMode ? '0.75' : '1'};transition:opacity 0.2s;">
-                ${inContentMode ? '✓ CONTENT MODE ACTIVE' : '⚡ SWITCH TO CONTENT MODE'}
+
             </button>
 
             <div style="margin-bottom:10px;background:#242424;padding:8px 10px;border-radius:6px;display:flex;align-items:center;justify-content:space-between;">
-                <span style="color:#aaa;font-size:10px;font-weight:bold;">OTOMATİK TESPİT:</span>
+                <span style="color:#aaa;font-size:10px;font-weight:bold;" data-msg="type"></span>
                 <span id="sd-doc-badge" style="font-size:10px;font-weight:bold;padding:3px 7px;border-radius:4px;background:${isDocx ? '#9b59b6' : '#27ae60'};color:#fff;">
-                    ${isDocx ? '📝 METİN / DOCX (Vektörel)' : '📚 RESİMLİ KİTAP (Tam Sayfa)'}
+
                 </span>
             </div>
 
             <div style="margin-bottom:10px;background:#242424;padding:10px;border-radius:6px;">
-                <div style="color:#aaa;font-size:10px;margin-bottom:6px;text-align:center;font-weight:bold;letter-spacing:0.5px;">İNDİRME MODU (VARSAYILAN: KİTAPLAR)</div>
+                <div style="color:#aaa;font-size:10px;margin-bottom:6px;text-align:center;font-weight:bold;letter-spacing:0.5px;" data-msg="mode"></div>
                 <div style="display:flex;gap:5px;flex-direction:column;">
                     <button id="sd-mode-jspdf" style="width:100%;background:#27ae60;color:#fff;border:none;padding:8px 10px;cursor:pointer;font-weight:bold;border-radius:4px;font-size:11px;text-align:left;display:flex;align-items:center;justify-content:space-between;">
-                        <span>📚 AUTO PDF (Tam Sayfa / Yatay-Dikey)</span>
-                        <span style="font-size:9px;background:#fff;color:#27ae60;padding:2px 4px;border-radius:3px;font-weight:bold;">Varsayılan</span>
+                        <span data-msg="pdf"></span>
+                        <span style="font-size:9px;background:#fff;color:#27ae60;padding:2px 4px;border-radius:3px;font-weight:bold;" data-msg="defaultMode"></span>
                     </button>
                     <button id="sd-mode-print" style="width:100%;background:#444;color:#aaa;border:none;padding:8px 10px;cursor:pointer;font-weight:bold;border-radius:4px;font-size:11px;text-align:left;display:flex;align-items:center;justify-content:space-between;">
-                        <span>📝 VEKTÖR BASKI (DOCX / Tablolar)</span>
+                        <span data-msg="print"></span>
                         <span style="font-size:9px;background:#666;color:#fff;padding:2px 4px;border-radius:3px;">DOCX</span>
                     </button>
                     <button id="sd-mode-images" style="width:100%;background:#444;color:#aaa;border:none;padding:8px 10px;cursor:pointer;font-weight:bold;border-radius:4px;font-size:11px;text-align:left;display:flex;align-items:center;justify-content:space-between;">
-                        <span>🖼️ GÖRSELLER (Tek Tek JPG)</span>
+                        <span data-msg="images"></span>
                         <span style="font-size:9px;background:#666;color:#fff;padding:2px 4px;border-radius:3px;">JPG</span>
                     </button>
                 </div>
@@ -294,22 +347,22 @@
             
             <div style="margin-bottom:10px;background:#242424;padding:10px;border-radius:6px;display:flex;justify-content:space-between;gap:8px;">
                 <div style="flex:1;text-align:center;">
-                    <span style="color:#aaa;display:block;margin-bottom:3px;font-size:10px;">Start Page</span>
+                    <span style="color:#aaa;display:block;margin-bottom:3px;font-size:10px;" data-msg="first"></span>
                     <input type="number" id="sd-start" value="1" min="1" max="${initialMax}" style="width:100%;box-sizing:border-box;background:#333;color:#fff;border:1px solid #555;padding:4px;border-radius:4px;text-align:center;font-weight:bold;">
                 </div>
                 <div style="flex:1;text-align:center;">
-                    <span style="color:#aaa;display:block;margin-bottom:3px;font-size:10px;">End Page</span>
+                    <span style="color:#aaa;display:block;margin-bottom:3px;font-size:10px;" data-msg="last"></span>
                     <input type="number" id="sd-end" value="${initialMax}" min="1" max="${initialMax}" style="width:100%;box-sizing:border-box;background:#333;color:#fff;border:1px solid #555;padding:4px;border-radius:4px;text-align:center;font-weight:bold;">
                 </div>
             </div>
 
             <div style="margin-bottom:10px;background:#242424;padding:6px 10px;border-radius:4px;color:#888;font-size:10px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">
-                Doc: <span style="color:#1abc9c;font-weight:bold;">${bookName}</span>
+                <span data-msg="doc"></span> <span style="color:#1abc9c;font-weight:bold;">${bookName}</span>
             </div>
 
             <div style="margin-bottom:12px;">
                 <div style="display:flex;justify-content:space-between;margin-bottom:4px;">
-                    <span id="sd-progress-text" style="color:#bbb;font-size:10px;">Ready</span>
+                    <span id="sd-progress-text" style="color:#bbb;font-size:10px;"></span>
                     <span id="sd-progress-percent" style="color:#1abc9c;font-size:10px;font-weight:bold;">0%</span>
                 </div>
                 <div style="background:#333;height:8px;border-radius:4px;overflow:hidden;">
@@ -317,10 +370,10 @@
                 </div>
             </div>
 
-            <div id="sd-status" style="margin-bottom:12px;color:#1abc9c;padding:7px 10px;background:#111;border:1px solid #333;border-radius:4px;min-height:18px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;">Ready...</div>
+            <div id="sd-status" style="margin-bottom:12px;color:#1abc9c;padding:7px 10px;background:#111;border:1px solid #333;border-radius:4px;min-height:18px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;"></div>
             
-            <button id="sd-go" style="width:100%;background:#1abc9c;color:#fff;border:none;padding:12px;cursor:pointer;font-weight:bold;font-size:13px;border-radius:5px;letter-spacing:0.5px;transition:background 0.2s;">START DOWNLOAD</button>
-            <div id="sd-hint" style="font-size:10px;color:#888;text-align:center;margin-top:6px;">Kitaplar için tam sayfa (A4 kenar boşluğu olmadan, orijinal yatay/dikey boyutunda) direkt PDF.</div>
+            <button id="sd-go" style="width:100%;background:#1abc9c;color:#fff;border:none;padding:12px;cursor:pointer;font-weight:bold;font-size:13px;border-radius:5px;letter-spacing:0.5px;transition:background 0.2s;"></button>
+            <div id="sd-hint" style="font-size:10px;color:#888;text-align:center;margin-top:6px;"></div>
         `;
         document.body.appendChild(panel);
 
@@ -354,6 +407,7 @@
         const docBadge = document.getElementById('sd-doc-badge');
 
         function setMode(mode) {
+            hintEl.innerText = t(mode + 'Hint');
             downloadMode = mode;
             [modeJsPdfBtn, modePrintBtn, modeImagesBtn].forEach(b => {
                 b.style.background = '#444';
@@ -363,27 +417,51 @@
             if (mode === 'jspdf') {
                 modeJsPdfBtn.style.background = '#27ae60';
                 modeJsPdfBtn.style.color = '#fff';
-                hintEl.innerText = "Her sayfa kendi orijinal boyutunda (A4 sınırlaması olmadan, yatay/dikey) tam sayfa direkt iner. Baskı penceresi AÇILMAZ.";
+
             } else if (mode === 'print') {
                 modePrintBtn.style.background = '#9b59b6';
                 modePrintBtn.style.color = '#fff';
-                hintEl.innerText = "DOCX/tablolu metinler için tarayıcı baskı motoruyla vektörel PDF.";
+
             } else {
                 modeImagesBtn.style.background = '#3498db';
                 modeImagesBtn.style.color = '#fff';
-                hintEl.innerText = "Tüm sayfalar tek tek orijinal JPG olarak indirilir.";
+
             }
         }
 
         modeJsPdfBtn.onclick = () => setMode('jspdf');
         modePrintBtn.onclick = () => setMode('print');
         modeImagesBtn.onclick = () => setMode('images');
-        setMode(downloadMode);
 
         const wait = (ms) => new Promise(r => setTimeout(r, ms));
-
+        let action = 'start';
+        let status = ['ready'];
+        function setAction(next) {
+            action = next;
+            goBtn.innerText = t(action);
+        }
+        function renderLanguage() {
+            renderLauncher();
+            panel.lang = language;
+            panel.querySelectorAll('[data-msg]').forEach(el => el.textContent = t(el.dataset.msg));
+            contentBtn.textContent = t(inContentMode ? 'active' : 'switchMode');
+            docBadge.innerText = t(isDocx ? 'text' : 'book');
+            setMode(downloadMode);
+            setAction(action);
+            statusEl.innerText = t(...status);
+            progressText.innerText = action === 'start' ? t('ready') : t('page', Math.min(pageCounter, maxPages), maxPages);
+        }
+        const picker = panel.querySelector('#sd-language');
+        picker.value = language;
+        picker.onchange = () => {
+            language = picker.value;
+            try { localStorage.setItem('sd-language', language); } catch {}
+            renderLanguage();
+        };
+        renderLanguage();
         const log = (msg, color = "#1abc9c") => {
-            statusEl.innerText = msg;
+            status = msg;
+            statusEl.innerText = t(...msg);
             statusEl.style.color = color;
             if (isRunning && downloadMode !== 'print') {
                 document.title = `[${pageCounter}/${maxPages}] ${bookName}`;
@@ -396,7 +474,7 @@
             const percent = total > 0 ? Math.min(100, Math.max(0, (current / total) * 100)) : 0;
             progressBar.style.width = percent + '%';
             progressPercent.innerText = Math.round(percent) + '%';
-            progressText.innerText = `Sayfa ${Math.min(pageCounter, maxPages)} / ${maxPages}`;
+            progressText.innerText = t('page', Math.min(pageCounter, maxPages), maxPages);
         };
 
         /* --- BULLETPROOF PRINT STYLESHEET --- */
@@ -505,6 +583,7 @@
 
             const start = Date.now();
             let scrollAttempt = 0;
+            let previous, stableSince;
 
             while (Date.now() - start < timeoutMs) {
                 if (!isRunning) return null;
@@ -576,14 +655,23 @@
                     await document.fonts.ready;
                 }
 
-                if (allImgsLoaded && (imgs.length > 0 || hasText || pageEl.children.length > 0)) {
+                if (downloadMode === 'jspdf') {
+                    if (!stableSince) pageEl.scrollIntoView({block: 'center'});
+                    const signature = JSON.stringify([textLayer?.textContent, imgs.map(i => i.src), allImgsLoaded]);
+                    if (signature !== previous) {
+                        previous = signature;
+                        stableSince = Date.now();
+                    }
+                    const background = pageEl.querySelector('[style*="background-image"]');
+                    if (allImgsLoaded && (imgs.length || hasText || background) && Date.now() - stableSince >= 800) return pageEl;
+                } else if (allImgsLoaded && (imgs.length > 0 || hasText || pageEl.children.length > 0)) {
                     return pageEl;
                 }
 
                 await wait(config.pollInterval);
             }
 
-            return pageEl || null;
+            return downloadMode === 'jspdf' ? null : pageEl || null;
         }
 
         /* --- CAPTURE HIGH-RES IMAGE WITH EXACT PIXEL DIMENSIONS --- */
@@ -682,11 +770,11 @@
         /* --- BUILD NATIVE VARIABLE-DIMENSION & LANDSCAPE/PORTRAIT PDF --- */
         async function buildDirectPDF() {
             if (collectedImages.length === 0) {
-                alert("Hiçbir sayfa görseli toplanamadı!");
+                alert(t('empty'));
                 return;
             }
 
-            log(`PDF oluşturuluyor (${collectedImages.length} sayfa)...`, "#9b59b6");
+            log(['build', collectedImages.length], "#9b59b6");
             const { jsPDF } = window.jspdf;
 
             const first = collectedImages[0];
@@ -712,15 +800,15 @@
                 }
 
                 pdf.addImage(p.dataUrl, 'JPEG', 0, 0, w, h, undefined, 'FAST');
-                log(`PDF'e Sayfa ${i + 1}/${collectedImages.length} ekleniyor (${orient} ${w}x${h}px)...`, "#9b59b6");
+                log(['adding', i + 1, collectedImages.length], "#9b59b6");
                 await wait(10);
             }
 
-            log("PDF kaydediliyor...", "#27ae60");
+            log(['saving'], "#27ae60");
             pdf.save(`${bookName}.pdf`);
             document.title = originalTitle;
-            log("İndirme Tamamlandı!", "#27ae60");
-            alert("PDF orijinal sayfa boyutları ve yönlendirmeleriyle (yatay/dikey tam sayfa) başarıyla indirildi!");
+            log(['done'], "#27ae60");
+            alert(t('done'));
         }
 
         /* --- DIRECT IMAGE SAVER --- */
@@ -777,16 +865,17 @@
         async function startLoop() {
             while (isRunning) {
                 if (pageCounter > maxPages) {
+                    goBtn.disabled = true;
                     isRunning = false;
                     progressBar.style.width = "100%";
                     progressPercent.innerText = "100%";
 
                     if (downloadMode === 'jspdf') {
                         await buildDirectPDF();
-                        goBtn.innerText = "TAMAMLANDI";
+                        setAction('done');
                         goBtn.style.background = "#27ae60";
                     } else if (downloadMode === 'print') {
-                        log("Tüm sayfalar yüklendi! Vektörel Baskı açılıyor...", "#27ae60");
+                        log(['printing'], "#27ae60");
                         ensurePrintStyles();
 
                         for (let p = 1; p <= initialMax; p++) {
@@ -803,26 +892,28 @@
                         window.scrollTo(0, 0);
                         await wait(300);
 
-                        goBtn.innerText = "BASKI PENCERESİNİ AÇ";
+                        setAction('reprint');
                         goBtn.style.background = "#27ae60";
 
                         await triggerCleanPrint();
                     } else {
-                        log("Tüm Görseller İndirildi!", "#27ae60");
-                        alert("Görseller başarıyla indirildi!");
-                        goBtn.innerText = "TAMAMLANDI";
+                        log(['done'], "#27ae60");
+                        alert(t('done'));
+                        setAction('done');
                         goBtn.style.background = "#27ae60";
                     }
                     break;
                 }
 
                 updateProgress();
-                log(`Sayfa ${pageCounter} işleniyor...`, "#fff");
+                log(['processing', pageCounter], "#fff");
 
                 const pageEl = await resolvePage(pageCounter);
 
                 if (!pageEl) {
-                    log(`Sayfa ${pageCounter} yüklenemedi. Durduruldu.`, "#e74c3c");
+                    if (!isRunning) break;
+                    setAction('resume');
+                    log(['failed', pageCounter], "#e74c3c");
                     isRunning = false;
                     break;
                 }
@@ -833,21 +924,32 @@
                     if (verifiedType !== docType) {
                         docType = verifiedType;
                         isDocx = docType === 'docx';
-                        docBadge.innerText = isDocx ? '📝 METİN / DOCX (Vektörel)' : '📚 RESİMLİ KİTAP (Tam Sayfa)';
+                        docBadge.innerText = t(isDocx ? 'text' : 'book');
                         docBadge.style.background = isDocx ? '#9b59b6' : '#27ae60';
                     }
                 }
 
                 if (downloadMode === 'jspdf') {
-                    const imgObj = await fetchImageObject(pageEl, pageCounter);
-                    if (imgObj) {
-                        collectedImages.push(imgObj);
-                        log(`Sayfa ${pageCounter} alındı (${collectedImages.length} hazır)...`, "#27ae60");
+                    try {
+                        const rect = pageEl.getBoundingClientRect();
+                        const canvas = await window.html2canvas(pageEl, {
+                            scale: Math.min(3, 2600 / Math.max(rect.width, rect.height)),
+                            useCORS: true, logging: false, backgroundColor: '#fff'
+                        });
+                        const dataUrl = canvas.toDataURL('image/jpeg', 0.95);
+                        if (!dataUrl.startsWith('data:image/')) throw new Error(t('render', pageCounter));
+                        collectedImages.push({dataUrl, width: canvas.width, height: canvas.height});
+                        log(['captured', pageCounter, collectedImages.length], "#27ae60");
+                    } catch (error) {
+                        isRunning = false;
+                        setAction('resume');
+                        alert(t('render', pageCounter));
+                        break;
                     }
                 } else if (downloadMode === 'images') {
                     const imgObj = await fetchImageObject(pageEl, pageCounter);
                     if (imgObj) {
-                        log(`Sayfa ${pageCounter} JPG kaydediliyor...`, "#27ae60");
+                        log(['jpg', pageCounter], "#27ae60");
                         await saveSingleImage(imgObj, pageCounter);
                         await wait(250);
                     }
@@ -861,21 +963,22 @@
 
         /* --- START / RESUME HANDLER --- */
         goBtn.onclick = async () => {
-            if (goBtn.innerText === "BASKI PENCERESİNİ AÇ") {
+            if (action === 'reprint') {
                 await triggerCleanPrint();
                 return;
             }
 
             if (isRunning) {
+                goBtn.disabled = true;
                 isRunning = false;
-                goBtn.innerText = "DEVAM ET";
+                setAction('resume');
                 goBtn.style.background = "#1abc9c";
-                log("Duraklatıldı.", "#f39c12");
+                log(['paused'], "#f39c12");
                 return;
             }
 
-            if (!isContentMode()) {
-                if (confirm("İndirme işleminin paywall/bulanıklık engeline takılmaması için CONTENT MODE önerilir.\nContent Mode'a geçilsin mi?")) {
+            if (action !== 'resume' && !isContentMode()) {
+                if (confirm(t('prompt'))) {
                     goToContentMode();
                     return;
                 }
@@ -883,19 +986,23 @@
 
             isRunning = true;
             pageCounter = parseInt(startInput.value);
-            startPageNum = pageCounter;
+            if (action !== 'resume') startPageNum = pageCounter;
             maxPages = parseInt(endInput.value);
 
-            if (goBtn.innerText !== "DEVAM ET") {
+            if (action !== 'resume') {
                 collectedImages = [];
             }
 
-            goBtn.innerText = "DURDUR";
+            setAction('pause');
             goBtn.style.background = "#e74c3c";
-            log("İndirme başlatılıyor...", "#fff");
+            log(['starting'], "#fff");
             updateProgress();
 
-            startLoop();
+            try {
+                await startLoop();
+            } finally {
+                goBtn.disabled = false;
+            }
         };
     };
 
