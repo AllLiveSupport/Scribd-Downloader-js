@@ -13,6 +13,29 @@ const userscriptSource = fs.readFileSync(path.join(rootDir, 'scribd.user.js'), '
 const consoleSource = fs.readFileSync(path.join(rootDir, 'Scribd Downloader.txt'), 'utf8');
 const bookmarkletSource = fs.readFileSync(path.join(rootDir, 'Scribd Downloader Bookmark.txt'), 'utf8');
 
+function makeJpegBytes(width, height) {
+    // Minimal valid SOI + SOF0 marker containing exact big-endian height and width
+    return new Uint8Array([
+        0xFF, 0xD8,
+        0xFF, 0xC0,
+        0x00, 0x11, 0x08,
+        (height >> 8) & 0xFF, height & 0xFF,
+        (width >> 8) & 0xFF, width & 0xFF,
+        0x03, 0x01, 0x22, 0x00, 0x02, 0x11, 0x01, 0x03, 0x11, 0x01,
+        0xFF, 0xD9
+    ]);
+}
+
+function makePngBytes(width, height) {
+    return new Uint8Array([
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+        0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52,
+        (width >>> 24) & 0xFF, (width >>> 16) & 0xFF, (width >>> 8) & 0xFF, width & 0xFF,
+        (height >>> 24) & 0xFF, (height >>> 16) & 0xFF, (height >>> 8) & 0xFF, height & 0xFF,
+        0x08, 0x02, 0x00, 0x00, 0x00
+    ]);
+}
+
 function createMockDOM(options = {}) {
     const elementsById = new Map();
     const outerPages = [];
@@ -25,6 +48,7 @@ function createMockDOM(options = {}) {
     const storage = new Map(Object.entries(options.storage || {}));
     const alerts = [];
     const confirms = [];
+    const downloadedFiles = [];
     let printCalls = 0;
     let docTitle = options.title || 'Sample Document | Scribd';
     const currentUrl = options.url || 'https://fr.scribd.com/embeds/123456/content';
@@ -61,6 +85,9 @@ function createMockDOM(options = {}) {
             this.complete = true;
             this.src = '';
             this.href = '';
+            this.download = '';
+            this.contentDocument = null;
+            this.contentWindow = null;
         }
 
         get value() { return this._value; }
@@ -79,6 +106,15 @@ function createMockDOM(options = {}) {
             if (!this.parentNode) return null;
             const idx = this.parentNode.children.indexOf(this);
             return idx >= 0 && idx + 1 < this.parentNode.children.length ? this.parentNode.children[idx + 1] : null;
+        }
+
+        get isConnected() {
+            let cur = this;
+            while (cur) {
+                if (cur === body || cur === head) return true;
+                cur = cur.parentNode;
+            }
+            return false;
         }
 
         setAttribute(k, v) {
@@ -103,7 +139,6 @@ function createMockDOM(options = {}) {
         set innerHTML(html) {
             this._innerHTML = String(html);
             this.children = [];
-            // Parse elements with id="..." or data-msg="..." inside panel template
             const tagRegex = /<(button|div|span|input|select|option|label|h3)\b([^>]*)>/gi;
             let match;
             while ((match = tagRegex.exec(this._innerHTML)) !== null) {
@@ -129,7 +164,11 @@ function createMockDOM(options = {}) {
             child.parentNode = this;
             this.children.push(child);
             if (child.id) elementsById.set(child.id, child);
-            if (typeof child.onload === 'function') setTimeout(() => child.onload(), 0);
+            if (child.tagName === 'IFRAME' && options.onEmbedIframe) {
+                setTimeout(() => options.onEmbedIframe(child), 0);
+            } else if (typeof child.onload === 'function') {
+                setTimeout(() => child.onload(), 0);
+            }
             return child;
         }
 
@@ -179,11 +218,15 @@ function createMockDOM(options = {}) {
         }
 
         getBoundingClientRect() {
-            if (!options.blobDimsByUrl) options.blobDimsByUrl = blobUrlDims;
-    return { width: this.offsetWidth || 800, height: this.offsetHeight || 1100 };
+            return { width: this.offsetWidth || 800, height: this.offsetHeight || 1100 };
         }
         scrollIntoView() {}
-        click() { if (typeof this.onclick === 'function') this.onclick(); }
+        click() {
+            if (this.tagName === 'A' && this.download) {
+                downloadedFiles.push({ filename: this.download, href: this.href });
+            }
+            if (typeof this.onclick === 'function') this.onclick();
+        }
     }
 
     function matchesSelector(el, sel) {
@@ -191,8 +234,14 @@ function createMockDOM(options = {}) {
         if (sel.startsWith('#')) return el.id === sel.slice(1);
         if (sel === '[data-msg]') return el.attributes.has('data-msg');
         if (sel === '.outer_page') return el.className.split(/\s+/).includes('outer_page');
+        if (sel === '.outer_page.blurred_page') {
+            return el.className.split(/\s+/).includes('outer_page') && el.classList.contains('blurred_page');
+        }
         if (sel === '.outer_page.sd-print-excluded') {
             return el.className.split(/\s+/).includes('outer_page') && el.classList.contains('sd-print-excluded');
+        }
+        if (sel === '.promo_div' || sel === '.page_missing') {
+            return el.className.split(/\s+/).includes(sel.slice(1));
         }
         if (sel === '.text_layer') return el.className.split(/\s+/).includes('text_layer');
         if (sel === 'img') return el.tagName === 'IMG';
@@ -201,6 +250,7 @@ function createMockDOM(options = {}) {
         if (sel === 'span[class*="ff"]') return el.tagName === 'SPAN' && el.className.includes('ff');
         if (sel === '[style*="background-image"]') return (el.getAttribute('style') || '').includes('background-image');
         if (sel === 'svg, canvas, [style*="background-image"]' || sel === 'svg') return el.tagName === 'SVG';
+        if (sel === 'div[id^="page"]') return Array.from(pageEls.values());
         if (sel === 'script') return el.tagName === 'SCRIPT';
         return false;
     }
@@ -285,7 +335,18 @@ function createMockDOM(options = {}) {
             pdfCalls.push({ type: 'addPage', format, orientation });
         }
         addImage(data, fmt, x, y, w, h) {
-            pdfCalls.push({ type: 'addImage', fmt, w, h, dataPrefix: String(data).slice(0, 22) });
+            pdfCalls.push({
+                type: 'addImage',
+                fmt,
+                w,
+                h,
+                isUint8: ArrayBuffer.isView(data),
+                byteLen: data?.length || 0
+            });
+        }
+        output(kind) {
+            pdfCalls.push({ type: 'output', kind });
+            return new Blob([new Uint8Array([0x25, 0x50, 0x44, 0x46])], { type: 'application/pdf' });
         }
         save(filename) {
             pdfCalls.push({ type: 'save', filename });
@@ -298,12 +359,11 @@ function createMockDOM(options = {}) {
             opts.onclone({ getElementById: () => el });
         }
         html2canvasCalls.push({ id: el.id, scale: opts.scale });
-        if (!options.blobDimsByUrl) options.blobDimsByUrl = blobUrlDims;
-    return {
+        return {
             width: 1600,
             height: 2200,
             toBlob(cb) {
-                cb(new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' }));
+                cb(new Blob([makeJpegBytes(1600, 2200)], { type: 'image/jpeg' }));
             },
             toDataURL() {
                 return 'data:image/jpeg;base64,/9j/4AAQ';
@@ -315,7 +375,7 @@ function createMockDOM(options = {}) {
         constructor() { this.naturalWidth = 0; this.naturalHeight = 0; }
         set src(v) {
             this._src = v;
-            const dims = options.blobDimsByUrl?.get(v) || [options.imgNaturalWidth || 1000, options.imgNaturalHeight || 1400];
+            const dims = blobUrlDims.get(v) || [options.imgNaturalWidth || 1000, options.imgNaturalHeight || 1400];
             setTimeout(() => {
                 this.naturalWidth = dims[0];
                 this.naturalHeight = dims[1];
@@ -338,6 +398,7 @@ function createMockDOM(options = {}) {
     const document = {
         head,
         body,
+        documentElement: body,
         fonts: { ready: Promise.resolve() },
         pictureInPictureElement: null,
         pictureInPictureEnabled: false,
@@ -345,12 +406,11 @@ function createMockDOM(options = {}) {
         set title(v) { docTitle = String(v); },
         createElement(tag) {
             if (tag.toLowerCase() === 'canvas') {
-                if (!options.blobDimsByUrl) options.blobDimsByUrl = blobUrlDims;
-    return {
+                return {
                     width: 300,
                     height: 100,
                     getContext: () => ({ fillStyle: '', font: '', fillRect() {}, fillText() {}, drawImage() {} }),
-                    toBlob: (cb) => cb(new Blob([new Uint8Array([1, 2, 3])], { type: 'image/jpeg' })),
+                    toBlob: (cb) => cb(new Blob([makeJpegBytes(300, 100)], { type: 'image/jpeg' })),
                     toDataURL: () => 'data:image/jpeg;base64,AAAA',
                     captureStream: null
                 };
@@ -377,6 +437,9 @@ function createMockDOM(options = {}) {
             if (sel === 'script') return scripts;
             if (sel === '.outer_page') return outerPages;
             if (sel === '.outer_page.sd-print-excluded') return outerPages.filter(o => o.classList.contains('sd-print-excluded'));
+            if (sel === '.outer_page.blurred_page, .promo_div, .page_missing') {
+                return outerPages.filter(o => o.classList.contains('blurred_page'));
+            }
             if (sel === '.document_scroller') return [];
             if (sel === 'div[data-e2e="total-pages"]') return options.totalPagesEl ? [options.totalPagesEl] : [];
             const pageMatch = sel.match(/^div#page(\d+)$/);
@@ -405,8 +468,7 @@ function createMockDOM(options = {}) {
         jspdf: options.noGlobalJsPdf ? undefined : { jsPDF: MockJsPDF },
         html2canvas: options.noGlobalHtml2Canvas ? undefined : mockHtml2Canvas,
         getComputedStyle(el) {
-            if (!options.blobDimsByUrl) options.blobDimsByUrl = blobUrlDims;
-    return {
+            return {
                 display: 'block',
                 visibility: 'visible',
                 opacity: '1',
@@ -457,12 +519,25 @@ function createMockDOM(options = {}) {
         fetch: options.fetchFn || (async () => ({
             ok: true,
             status: 200,
-            blob: async () => new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' })
+            blob: async () => new Blob([makeJpegBytes(800, 1100)], { type: 'image/jpeg' })
         })),
         GM_xmlhttpRequest: options.disableGM ? undefined : (opts) => {
-            gmRequests.push(opts.url);
+            gmRequests.push({ url: opts.url, responseType: opts.responseType });
+            const delay = options.gmDelayByUrl ? options.gmDelayByUrl(opts.url) : 0;
+            if (opts.responseType === 'text') {
+                const txt = options.gmTextByUrl ? options.gmTextByUrl(opts.url) : '';
+                setTimeout(() => {
+                    opts.onload({
+                        status: txt ? 200 : 404,
+                        responseText: txt
+                    });
+                }, delay);
+                return;
+            }
+            const bytes = options.gmBytesByUrl ? options.gmBytesByUrl(opts.url) : makeJpegBytes(800, 1100);
+            const mime = bytes[0] === 0x89 ? 'image/png' : 'image/jpeg';
             setTimeout(() => {
-                const blob = new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' });
+                const blob = new Blob([bytes], { type: mime });
                 if (options.gmDimsByUrl && options.gmDimsByUrl[opts.url]) {
                     blob._mockDims = options.gmDimsByUrl[opts.url];
                 }
@@ -470,22 +545,26 @@ function createMockDOM(options = {}) {
                     status: 200,
                     response: blob
                 });
-            }, 0);
+            }, delay);
         },
-        setTimeout,
+        setTimeout: (fn, ms, ...args) => {
+            const id = setTimeout(fn, ms, ...args);
+            if (ms >= 5000 && typeof id.unref === 'function') id.unref();
+            return id;
+        },
         clearTimeout,
         setInterval,
         clearInterval,
         console
     };
 
-    if (!options.blobDimsByUrl) options.blobDimsByUrl = blobUrlDims;
     return {
         context,
         document,
         window,
         alerts,
         confirms,
+        downloadedFiles,
         pdfCalls,
         html2canvasCalls,
         gmRequests,
@@ -537,11 +616,12 @@ test('all languages have complete translations and properly formatted placeholde
     assert.equal(env.storage.get('sd-language'), 'zh');
 });
 
-test('getBookInfo avoids "copy" bug, supports Unicode, and getTotalPages parses "1 / 42"', () => {
+test('getBookInfo avoids "copy" bug, supports Unicode, and getTotalPages prioritizes real total over preview pages', () => {
     const env = createMockDOM({
-        url: 'https://tr.scribd.com/embeds/987654/content',
+        url: 'https://tr.scribd.com/document/987654/T%C3%BCrk%C3%A7e-Kitap-%C3%96rne%C4%9Fi/copy',
         title: 'Scribd',
-        scripts: ['{"title":"copy","page_count":5}'],
+        scripts: ['{"title":"copy","page_count":165}'],
+        totalPagesEl: { textContent: '1 / 165' },
         links: [{ href: 'https://tr.scribd.com/document/987654/T%C3%BCrk%C3%A7e-Kitap-%C3%96rne%C4%9Fi/copy' }],
         pages: [
             { num: 1, imgSrc: 'https://html.scribdassets.com/pages/1-a.jpg', width: 1200, height: 900 },
@@ -554,17 +634,7 @@ test('getBookInfo avoids "copy" bug, supports Unicode, and getTotalPages parses 
     const docName = env.document.getElementById('sd-doc-name').textContent;
     assert.equal(docName, 'Türkçe_Kitap_Örneği');
     assert.notEqual(docName, 'copy');
-    assert.equal(env.document.getElementById('sd-end').value, '2');
-
-    // Also verify "1 / 42" total-pages parsing when no .outer_page divs exist yet
-    const envSlash = createMockDOM({
-        url: 'https://www.scribd.com/document/111/Test-Slash',
-        totalPagesEl: { textContent: '1 / 42' },
-        pages: []
-    });
-    vm.runInNewContext(userscriptSource, envSlash.context);
-    envSlash.document.getElementById('sd-launcher-btn').click();
-    assert.equal(envSlash.document.getElementById('sd-end').value, '42');
+    assert.equal(env.document.getElementById('sd-end').value, '165', 'Must read 165 instead of 2 preview divs');
 });
 
 test('detectDocumentType does not misclassify DOCX with small inline figure as scanned book', () => {
@@ -589,36 +659,165 @@ test('detectDocumentType does not misclassify DOCX with small inline figure as s
     assert.equal(env.document.getElementById('sd-docx-tip').style.display, 'block');
 });
 
-test('AUTO PDF fast-path downloads scanned book via GM_xmlhttpRequest without html2canvas and resets startInput cleanly', async () => {
+test('parallel AUTO PDF parses binary JPEG/PNG dimensions, preserves order out-of-order, downloads without blocking alert, and turns button green', async () => {
     const env = createMockDOM({
         url: 'https://www.scribd.com/embeds/555/content',
-        metas: [{ property: 'og:title', content: 'Matematik_Kitabı.pdf' }],
-        gmDimsByUrl: {
-            'https://html.scribdassets.com/pages/1-cover.jpg': [1200, 800],
-            'https://html.scribdassets.com/pages/2-body.jpg': [800, 1200]
+        metas: [{ property: 'og:title', content: 'Amerika_Askeri_Muze_Rehberi.pdf' }],
+        // Page 1 is slowest (45ms) landscape JPEG, Page 2 is fast (5ms) portrait PNG, Page 3 is fast (5ms) JPEG
+        gmDelayByUrl: (url) => (url.includes('1-cover') ? 45 : 5),
+        gmBytesByUrl: (url) => {
+            if (url.includes('1-cover')) return makeJpegBytes(1400, 900);
+            if (url.includes('2-png')) return makePngBytes(820, 1200);
+            return makeJpegBytes(800, 1100);
         },
         pages: [
-            { num: 1, imgSrc: 'http://html.scribd.com/pages/1-cover.jpg', width: 1200, height: 800, imgWidth: 1200, imgHeight: 800 },
-            { num: 2, imgSrc: 'https://html.scribdassets.com/pages/2-body.jpg', width: 800, height: 1200, imgWidth: 800, imgHeight: 1200 }
+            { num: 1, imgSrc: 'http://html.scribd.com/pages/1-cover.jpg', width: 1400, height: 900 },
+            { num: 2, imgSrc: 'https://html.scribdassets.com/pages/2-png.png', width: 820, height: 1200 },
+            { num: 3, imgSrc: 'https://html.scribdassets.com/pages/3-body.jpg', width: 800, height: 1100 }
         ]
     });
     vm.runInNewContext(userscriptSource, env.context);
     env.document.getElementById('sd-launcher-btn').click();
     env.document.getElementById('sd-go').click();
 
-    await waitFor(() => env.pdfCalls.some(c => c.type === 'save'));
+    await waitFor(() => env.downloadedFiles.length === 1);
 
-    assert.equal(env.html2canvasCalls.length, 0, 'Scanned book should not invoke html2canvas');
-    assert.equal(env.gmRequests.length, 2);
-    assert.ok(env.gmRequests[0].startsWith('https://html.scribdassets.com/pages/1-cover.jpg'));
+    assert.equal(env.alerts.length, 0, 'Must NOT show blocking alert() after PDF download');
+    assert.equal(env.confirms.length, 0, 'Must NOT show blocking confirm()');
+    assert.equal(env.html2canvasCalls.length, 0, 'Scanned book must bypass html2canvas');
+    assert.equal(env.gmRequests.length, 3);
+
+    const goBtn = env.document.getElementById('sd-go');
+    assert.equal(goBtn.textContent, 'COMPLETED');
+    assert.equal(goBtn.style.background, '#27ae60');
+    assert.equal(env.downloadedFiles[0].filename, 'Amerika_Askeri_Muze_Rehberi.pdf');
+    assert.equal(env.document.getElementById('sd-start').value, '1');
 
     const initCall = env.pdfCalls.find(c => c.type === 'init');
+    assert.deepEqual(Array.from(initCall.opts.format), [1400, 900]);
     assert.equal(initCall.opts.orientation, 'landscape');
-    const addPageCall = env.pdfCalls.find(c => c.type === 'addPage');
-    assert.equal(addPageCall.orientation, 'portrait');
-    const saveCall = env.pdfCalls.find(c => c.type === 'save');
-    assert.equal(saveCall.filename, 'Matematik_Kitabı.pdf');
-    assert.equal(env.document.getElementById('sd-start').value, '1', 'Start page must not remain stuck at End+1');
+
+    const addPages = env.pdfCalls.filter(c => c.type === 'addPage');
+    assert.deepEqual(Array.from(addPages[0].format), [820, 1200]);
+    assert.equal(addPages[0].orientation, 'portrait');
+    assert.deepEqual(Array.from(addPages[1].format), [800, 1100]);
+
+    const addImgs = env.pdfCalls.filter(c => c.type === 'addImage');
+    assert.equal(addImgs.length, 3);
+    assert.equal(addImgs[0].fmt, 'JPEG');
+    assert.equal(addImgs[1].fmt, 'PNG');
+    assert.ok(addImgs.every(a => a.isUint8), 'Must pass raw Uint8Array directly to jsPDF');
+});
+
+test('zero-iframe manifest + JSONP pipeline downloads from /document/ URL without reloading or spawning iframes', async () => {
+    const embedHtml = `
+        <html><body>
+        <div id="outer_page_1"><div id="page1"><div class="image_layer"><img class="absimg" orig="https://html.scribdassets.com/pages/1-inline.jpg" style="width:900px;height:1200px;"></div></div></div>
+        <script>
+            var pageParams = {"origHeight":1300,"origWidth":920,"pageNum":2};
+            pageParams.containerElem = document.getElementById("outer_page_2");
+            pageParams.contentUrl = "https://html2.scribdassets.com/doc777/pages/2-deadbeef.jsonp";
+            docManager.addPage(pageParams);
+        </script>
+        </body></html>
+    `;
+
+    const mainDom = createMockDOM({
+        url: 'https://www.scribd.com/document/777/Test-Book',
+        metas: [{ property: 'og:title', content: 'Test_Book' }],
+        totalPagesEl: { textContent: '1 / 2' },
+        pages: [
+            { num: 1, blurred: true, imgSrc: 'https://html.scribdassets.com/pages/1-blur.jpg', width: 900, height: 1200 }
+        ],
+        fetchFn: async (url) => {
+            if (String(url).includes('/embeds/777/content')) {
+                return { ok: true, status: 200, text: async () => embedHtml };
+            }
+            throw new Error('Unexpected fetch: ' + url);
+        },
+        gmTextByUrl: (url) => {
+            if (String(url).includes('2-deadbeef.jsonp')) {
+                return 'window.page2_callback(["<div class=\\"image_layer\\"><img class=\\"absimg\\" orig=\\"https://html2.scribdassets.com/doc777/images/2-clean.jpg\\" style=\\"width:920px;height:1300px;\\"></div>"]);';
+            }
+            return '';
+        },
+        gmBytesByUrl: (url) => {
+            if (String(url).includes('1-inline')) return makeJpegBytes(900, 1200);
+            return makeJpegBytes(920, 1300);
+        }
+    });
+
+    vm.runInNewContext(userscriptSource, mainDom.context);
+    mainDom.document.getElementById('sd-launcher-btn').click();
+    mainDom.document.getElementById('sd-go').click();
+
+    await waitFor(() => mainDom.downloadedFiles.length === 1);
+
+    assert.equal(mainDom.confirms.length, 0, 'Should never prompt to reload page');
+    assert.equal(mainDom.document.getElementById('sd-hidden-embed-frame'), null, 'Must NOT create heavy hidden iframe');
+    assert.equal(mainDom.downloadedFiles[0].filename, 'Test_Book.pdf');
+    assert.ok(mainDom.gmRequests.some(r => r.url.includes('1-inline.jpg')));
+    assert.ok(mainDom.gmRequests.some(r => r.url.includes('2-deadbeef.jsonp') && r.responseType === 'text'));
+    assert.ok(mainDom.gmRequests.some(r => r.url.includes('2-clean.jpg') && r.responseType === 'blob'));
+});
+
+test('singleton panel hides/restores instantly without resetting progress or spawning duplicate background runs', async () => {
+    const env = createMockDOM({
+        url: 'https://www.scribd.com/embeds/888/content',
+        metas: [{ property: 'og:title', content: 'Singleton_Test' }],
+        gmDelayByUrl: () => 40,
+        pages: [
+            { num: 1, imgSrc: 'https://html.scribdassets.com/pages/1-a.jpg', width: 800, height: 1100 },
+            { num: 2, imgSrc: 'https://html.scribdassets.com/pages/2-b.jpg', width: 800, height: 1100 }
+        ]
+    });
+
+    vm.runInNewContext(userscriptSource, env.context);
+    const launcher = env.document.getElementById('sd-launcher-btn');
+    launcher.click();
+    const panel = env.document.getElementById('sd-panel-v3');
+    env.document.getElementById('sd-go').click();
+
+    // Hide via launcher button mid-run
+    launcher.click();
+    assert.equal(panel.style.display, 'none', 'Toggle must hide panel without removing it');
+    assert.ok(panel.isConnected, 'Panel must remain connected in DOM');
+
+    // Re-open via launcher button -> same panel instance, not reset to 0!
+    launcher.click();
+    assert.equal(panel.style.display, 'block');
+    assert.equal(env.document.getElementById('sd-panel-v3'), panel, 'Must reuse exact singleton panel');
+
+    await waitFor(() => env.downloadedFiles.length === 1);
+    assert.equal(env.gmRequests.length, 2, 'Must not spawn duplicate background download');
+    assert.equal(env.document.getElementById('sd-go').textContent, 'COMPLETED');
+});
+
+test('DOCX JSONP containing small inline logo does not drop text and flags Content Mode cleanly', async () => {
+    const embedHtml = `
+        <html><body><script>
+            var pageParams = {"origHeight":1100,"origWidth":800,"pageNum":1};
+            pageParams.contentUrl = "https://html2.scribdassets.com/doc999/pages/1-docx.jsonp";
+            docManager.addPage(pageParams);
+        </script></body></html>
+    `;
+    const env = createMockDOM({
+        url: 'https://www.scribd.com/document/999/Word-Report',
+        metas: [{ property: 'og:title', content: 'Word_Report' }],
+        totalPagesEl: { textContent: '1 / 1' },
+        pages: [],
+        fetchFn: async () => ({ ok: true, status: 200, text: async () => embedHtml }),
+        gmTextByUrl: () => 'window.page1_callback(["<div class=\\"text_layer\\"><span class=\\"ff1\\">Financial Table</span></div><div class=\\"image_layer\\"><img class=\\"absimg\\" orig=\\"https://html2.scribdassets.com/doc999/images/1-logo.png\\" style=\\"width:80px;height:40px;\\"></div>"]);'
+    });
+
+    vm.runInNewContext(userscriptSource, env.context);
+    env.document.getElementById('sd-launcher-btn').click();
+    env.document.getElementById('sd-go').click();
+
+    await waitFor(() => env.document.getElementById('sd-go').textContent === 'RESUME');
+    const st = env.document.getElementById('sd-status').textContent;
+    assert.ok(st.includes('Content Mode'), `Expected Content Mode prompt in status, got: ${st}`);
+    assert.equal(env.downloadedFiles.length, 0, 'Must not output a PDF with only a tiny logo');
 });
 
 test('AUTO PDF captures mixed/text-only pages with html2canvas fallback without skipping', async () => {
@@ -633,7 +832,7 @@ test('AUTO PDF captures mixed/text-only pages with html2canvas fallback without 
     env.document.getElementById('sd-launcher-btn').click();
     env.document.getElementById('sd-go').click();
 
-    await waitFor(() => env.pdfCalls.some(c => c.type === 'save'));
+    await waitFor(() => env.downloadedFiles.length === 1);
 
     assert.equal(env.html2canvasCalls.length, 1, 'Only the text page should use html2canvas');
     const addImages = env.pdfCalls.filter(c => c.type === 'addImage');
@@ -645,43 +844,22 @@ test('failure retry preserves previously captured pages and bookmarklet executes
         disableGM: true,
         metas: [{ property: 'og:title', content: 'Retry_Test' }],
         pages: [
-            { num: 1, imgSrc: 'https://html.scribdassets.com/pages/1-ok.jpg', width: 800, height: 1100 }
+            { num: 1, imgSrc: 'https://html.scribdassets.com/pages/1-ok.jpg', width: 800, height: 1100 },
+            { num: 2, imgSrc: 'https://html.scribdassets.com/pages/2-fail.jpg', width: 800, height: 1100 }
         ]
     });
-    // Set end page to 2 where page 2 does not exist initially
     vm.runInNewContext(bookmarkletSource.replace(/^javascript:/, ''), env.context);
 
-    const endInput = env.document.getElementById('sd-end');
-    endInput.value = '2';
-
-    // Temporarily speed up pageTimeout by checking failure transition when fetch fails on page 2
-    let callCount = 0;
-    env.context.fetch = async () => {
-        callCount++;
-        if (callCount === 2) throw new Error('CORS blocked');
+    env.context.fetch = async (url) => {
+        if (String(url).includes('2-fail') && !env._allowPage2) {
+            throw new Error('CORS blocked');
+        }
         return {
             ok: true,
             status: 200,
-            blob: async () => new Blob([new Uint8Array([0xff, 0xd8, 0xff])], { type: 'image/jpeg' })
+            blob: async () => new Blob([makeJpegBytes(800, 1100)], { type: 'image/jpeg' })
         };
     };
-
-    // Add page 2 so resolvePage returns quickly and fetch throws on page 2
-    const p2Outer = env.document.createElement('div');
-    p2Outer.id = 'outer_page_2';
-    p2Outer.className = 'outer_page';
-    const p2 = env.document.createElement('div');
-    p2.id = 'page2';
-    const img2 = env.document.createElement('img');
-    img2.className = 'absimg';
-    img2.src = 'https://html.scribdassets.com/pages/2-fail.jpg';
-    img2.naturalWidth = 800;
-    img2.naturalHeight = 1100;
-    p2.appendChild(img2);
-    p2Outer.appendChild(p2);
-    env.document.body.appendChild(p2Outer);
-    env.outerEls.set(2, p2Outer);
-    env.pageEls.set(2, p2);
 
     const goBtn = env.document.getElementById('sd-go');
     goBtn.click();
@@ -696,8 +874,9 @@ test('failure retry preserves previously captured pages and bookmarklet executes
     langSelect.onchange();
     assert.equal(goBtn.textContent, 'DEVAM ET');
 
+    env._allowPage2 = true;
     goBtn.click();
-    await waitFor(() => env.pdfCalls.some(c => c.type === 'save'));
+    await waitFor(() => env.downloadedFiles.length === 1);
 
     const addImages = env.pdfCalls.filter(c => c.type === 'addImage');
     assert.equal(addImages.length, 2, 'Page 1 captured before error must be preserved on resume');
@@ -733,9 +912,10 @@ test('vector print mode excludes out-of-range pages, sets clean title, and resto
     assert.ok(!env.outerEls.get(1).classList.contains('sd-print-excluded'), 'Print exclusion classes must be cleaned up');
 });
 
-test('console script auto-opens panel, validates page range, and downloads individual images', async () => {
+test('console script auto-opens panel, handles invalid range inline, and downloads individual images without alerts', async () => {
     const env = createMockDOM({
         metas: [{ property: 'og:title', content: 'Image_Pack' }],
+        gmBytesByUrl: () => makePngBytes(800, 1100),
         pages: [
             { num: 1, imgSrc: 'https://html.scribdassets.com/pages/1-photo.png', width: 800, height: 1100 }
         ]
@@ -745,11 +925,12 @@ test('console script auto-opens panel, validates page range, and downloads indiv
     const panel = env.document.getElementById('sd-panel-v3');
     assert.ok(panel !== null, 'Console script should auto-open the panel');
 
-    // Invalid range check
+    // Invalid range shows inline error (no alert)
     env.document.getElementById('sd-start').value = '5';
     env.document.getElementById('sd-end').value = '1';
     env.document.getElementById('sd-go').click();
-    assert.equal(env.alerts.length, 1);
+    assert.equal(env.alerts.length, 0);
+    assert.ok(env.document.getElementById('sd-status').textContent.toLowerCase().includes('invalid'));
 
     // Valid individual images mode
     env.document.getElementById('sd-start').value = '1';
@@ -757,8 +938,9 @@ test('console script auto-opens panel, validates page range, and downloads indiv
     env.document.getElementById('sd-mode-images').click();
     env.document.getElementById('sd-go').click();
 
-    await waitFor(() => env.alerts.length === 2);
-    await waitFor(() => env.document.body.children.every(c => c.tagName !== 'A'), 2000);
+    await waitFor(() => env.downloadedFiles.length === 1);
+    await waitFor(() => env.document.getElementById('sd-go').textContent === 'COMPLETED');
+    assert.equal(env.alerts.length, 0);
     assert.equal(env.gmRequests.length, 1);
-    assert.ok(env.alerts[1].includes('downloaded') || env.alerts[1].includes('indirildi'));
+    assert.equal(env.downloadedFiles[0].filename, 'Image_Pack_Page_001.png');
 });

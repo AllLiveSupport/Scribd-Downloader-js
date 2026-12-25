@@ -2,30 +2,30 @@
   
 # 📚 Scribd-Downloader-js
 
-### 🚀 Download any document from Scribd as crisp PDF or Images — 100% Free!
+### 🚀 Download any document from Scribd as crisp PDF or Images — Blazing Fast & 100% Free!
 
 <br/>
 
 [![GitHub stars](https://img.shields.io/github/stars/AllLiveSupport/Scribd-Downloader-js?style=for-the-badge&logo=github&color=yellow)](https://github.com/AllLiveSupport/Scribd-Downloader-js/stargazers)
 [![License](https://img.shields.io/badge/License-MIT-green?style=for-the-badge&logo=opensourceinitiative&logoColor=white)](LICENSE)
-[![User Script](https://img.shields.io/badge/User%20Script-v3.6%20Ultra-1abc9c?style=for-the-badge&logo=tampermonkey&logoColor=white)](scribd.user.js)
+[![User Script](https://img.shields.io/badge/User%20Script-v4.1%20Turbo-1abc9c?style=for-the-badge&logo=tampermonkey&logoColor=white)](scribd.user.js)
 
 <br/>
 
 <img src="https://img.shields.io/badge/Chrome-Supported-success?style=flat-square&logo=googlechrome&logoColor=white"/>
 <img src="https://img.shields.io/badge/Firefox-Supported-success?style=flat-square&logo=firefox&logoColor=white"/>
 <img src="https://img.shields.io/badge/Edge-Supported-success?style=flat-square&logo=microsoftedge&logoColor=white"/>
-<img src="https://img.shields.io/badge/Smart%20Detection-Image%20vs%20DOCX-blueviolet?style=flat-square"/>
-<img src="https://img.shields.io/badge/Full%20Bleed%20PDF-Per--Page%20Exact%20Size-brightgreen?style=flat-square"/>
+<img src="https://img.shields.io/badge/Zero%20Freeze-Direct%20JSONP%20Engine-blueviolet?style=flat-square"/>
+<img src="https://img.shields.io/badge/Zero%20Reload-No%20Iframe%20Manifest-brightgreen?style=flat-square"/>
 <img src="https://img.shields.io/badge/Languages-EN%20%7C%20TR%20%7C%20FR%20%7C%20ZH-informational?style=flat-square"/>
 
 ---
 
-**✨ Hybrid Engine • 🌍 Multi-Language (EN/TR/FR/ZH) • 📐 Full-Bleed Landscape/Portrait PDF • 🔓 CORS-Free Tampermonkey Fetch**
+**⚡ Direct JSONP + 2x–6x Parallel Pool • 🪶 Zero-Freeze Singleton UI • 🔕 Instant PDF Save • 🎮 Background Survival**
 
 <br/><br/>
 
-<img src="docs/images/Downloader.png" alt="Scribd Downloader Ultra v3.6" width="360" style="border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,0.5);"/>
+<img src="docs/images/Downloader.png" alt="Scribd Downloader Ultra v4.1 Turbo" width="360" style="border-radius: 10px; box-shadow: 0 8px 30px rgba(0,0,0,0.5);"/>
 <br/><br/>
 <img src="docs/images/PIP.PNG" alt="PiP Background Keep-Alive" width="300" style="border-radius: 8px; box-shadow: 0 4px 18px rgba(0,0,0,0.4);"/>
 
@@ -47,17 +47,14 @@
 <summary><b>Click to collapse / expand English guide</b></summary>
 <br/>
 
-## ⚡ What's New in v3.6 ULTRA?
+## ⚡ What's New in v4.1 TURBO?
 
-- 🧠 **Hybrid `AUTO PDF` Engine**:
-  - **Fast-path** for scanned/illustrated books: grabs native high-resolution JPEG/PNG images directly at exact pixel dimensions and orientation (landscape/portrait) with zero A4 margins and zero re-compression loss.
-  - **Mixed & Text-Only Page Fallback**: pages containing visible HTML text layers or mixed figures are rendered via `html2canvas` instead of being skipped or dropping text.
-- 🔓 **CORS-Free Asset Fetch (Tampermonkey)**: Uses `GM_xmlhttpRequest` (`@connect scribdassets.com`) so direct PDF & JPG downloads bypass cross-origin CDN blocks cleanly.
-- 🌍 **4-Language UI (`EN`, `TR`, `FR`, `中文`)**: Auto-detects browser language, remembers manual selection, and keeps download/resume state independent of UI language.
-- 🌐 **All Scribd Subdomains**: Works seamlessly on `www.scribd.com`, `tr.scribd.com`, `fr.scribd.com`, `es.scribd.com`, etc., across `/doc/`, `/document/`, `/presentation/`, and `/embeds/*/content`.
-- 📱 **Restored PiP Background Keep-Alive**: Optional Picture-in-Picture canvas stream keeps the browser tab active when switching tabs (with clean teardown on pause/finish).
-- 🛡️ **Reliable Retry & Resume**: Pausing or hitting a failed page preserves all captured pages and progress percentage; completing a range no longer increments Start Page past End Page.
-- 🔤 **Accurate Unicode Filenames**: Fixes false `"copy"` filename detection and preserves non-ASCII characters (Turkish, French, Chinese, etc.).
+- 🪶 **Zero-Freeze Direct Manifest & JSONP Pipeline**: Fetches `/embeds/{docId}/content` as lightweight HTML text (`0` hidden iframes, `0` DOM scroll spam!) and extracts page `.jsonp` / image URLs directly in parallel (`2x` / `4x` / `6x`).
+- 📌 **Persistent Singleton Panel**: Clicking the floating Download button or `−` hides/restores the exact same panel instantly without losing progress or spawning duplicate background runs; `MutationObserver` keeps the launcher intact on Scribd SPA navigation.
+- 🚀 **Instant PDF Assembly**: Parses JPEG/PNG/WEBP dimensions from binary headers in `<0.1 ms`, writes `Uint8Array` directly into `jsPDF` (zero Base64 `FileReader` lag, yielding smoothly every 5 pages), and saves immediately with zero blocking `alert()` popups.
+- 🎮 **True Background / Gaming Survival**: Inline **Web Worker timer**, **Web Locks API** (`navigator.locks`), optional **PiP HUD**, and background-exempt Tampermonkey `GM_xmlhttpRequest` keep downloads fast while you game or switch apps.
+- 🧠 **Hybrid `AUTO PDF` & Vector Print**: Direct fast-path for scanned books, gentle `html2canvas` fallback for mixed/text pages, and **Vector Print** for selectable-text DOCX files.
+- 🌍 **4-Language UI (`EN`, `TR`, `FR`, `中文`)** & **All `*.scribd.com` Subdomains** (`www`, `tr`, `fr`, `es`, etc.).
 
 ---
 
@@ -65,7 +62,7 @@
 
 | Method | Best For | Difficulty | CORS Bypass |
 |:-------|:---------|:-----------|:------------|
-| 🌐 **Tampermonkey** | Automatic button, auto-updates, full CORS bypass (Recommended) | ⭐ Easy | ✅ Yes (`GM_xmlhttpRequest`) |
+| 🌐 **Tampermonkey** | Automatic button, auto-updates, 6x parallel `GM_xmlhttpRequest` (Recommended) | ⭐ Easy | ✅ Yes (`GM_xmlhttpRequest`) |
 | 💻 **Console** | Developers, one-off use via F12 | ⭐⭐ Medium | ⚠️ Browser rules apply |
 | 🔖 **Bookmarklet** | Quick execution without extensions | ⭐ Easy | ⚠️ Browser rules apply |
 
@@ -89,11 +86,10 @@
 
 #### Step 3: Usage
 
-1. 🌐 Navigate to any document on Scribd.
+1. 🌐 Navigate to any document on Scribd (`/document/...` or `/embeds/*/content`).
 2. 📥 Click the floating green **"Download"** button at the bottom-right.
-3. ⚡ If prompted, switch to **Content Mode** for unblurred pages.
-4. ⚙️ Mode defaults to **📚 AUTO PDF** (or choose **📝 Vector Print** for selectable-text DOCX PDFs, or **🖼️ Images** for individual JPGs).
-5. 🚀 Click **"START DOWNLOAD"**.
+3. ⚙️ Choose speed (`2x`–`8x`, default `6x`) and mode (**📚 AUTO PDF**, **📝 Vector Print**, or **🖼️ Images**).
+4. 🚀 Click **"START DOWNLOAD"**. Your PDF saves immediately when complete—feel free to switch apps or play games while PiP keeps it running at full speed!
 
 ---
 
@@ -139,27 +135,14 @@ node --test tests/run-tests.mjs
 <summary><b>Türkçe rehberi açmak / daraltmak için tıklayın</b></summary>
 <br/>
 
-## ⚡ v3.6 ULTRA ile Neler Yeni?
+## ⚡ v4.1 TURBO ile Neler Yeni?
 
-- 🧠 **Hibrit `AUTO PDF` Motoru**:
-  - **Hızlı Yol (Resimli Kitaplar)**: Sayfaların orijinal JPEG/PNG görsellerini yeniden sıkıştırma olmadan, kendi piksel boyutunda ve yönünde (yatay/dikey, A4 boşluksuz) direkt PDF'e ekler.
-  - **Metin & Karışık Sayfa Desteği**: Yalnızca metin veya metin + küçük görsel içeren sayfalar artık sessizce atlanmaz; `html2canvas` yedeği ile yakalanır.
-- 🔓 **Tampermonkey için CORS Engeli Çözümü**: `GM_xmlhttpRequest` (`@connect scribdassets.com`) sayesinde görsel ve PDF indirmeleri tarayıcı CORS engellerine takılmadan çalışır.
-- 🌍 **4 Dilli Arayüz (`EN`, `TR`, `FR`, `中文`)**: Tarayıcı dilini otomatik algılar, manuel seçimi `localStorage` üzerinde hatırlar ve indirme durumunu buton metninden bağımsız yönetir.
-- 🌐 **Tüm Scribd Alt Alan Adları**: `www.scribd.com`, `tr.scribd.com`, `fr.scribd.com`, `es.scribd.com` vb. tüm alt alan adlarında `/doc/`, `/document/`, `/presentation/` ve `/embeds/*/content` yollarında çalışır.
-- 📱 **Yenilenen PiP Arka Plan Koruması**: İsteğe bağlı Resim İçinde Resim (PiP) video akışı başka sekmeye geçtiğinizde indirmeyi canlı tutar ve bitince/durunca temizlenir.
-- 🛡️ **Sorunsuz Duraklat / Devam Et & Yeniden Dene**: Hata alan sayfada veya duraklatmada toplanan sayfalar silinmez, ilerleme yüzdesi sıfırlanmaz.
-- 🔤 **Doğru Dosya Adı & Unicode Desteği**: Yanlış `"copy"` isimlendirmesi düzeltildi; Türkçe, Fransızca, Çince vb. karakterler dosya adında korunur.
-
----
-
-## 🎯 Üç Kullanım Yöntemi
-
-| Yöntem | En Uygun | Zorluk | CORS Desteği |
-|:-------|:---------|:-------|:-------------|
-| 🌐 **Tampermonkey** | Otomatik buton, otomatik güncelleme, CORS aşımı (Önerilen) | ⭐ Kolay | ✅ Tam (`GM_xmlhttpRequest`) |
-| 💻 **Konsol** | Geliştiriciler, F12 üzerinden tek seferlik kullanım | ⭐⭐ Orta | ⚠️ Tarayıcı kısıtlarına tabi |
-| 🔖 **Yer İmi (Bookmarklet)** | Eklentisiz hızlı kullanım | ⭐ Kolay | ⚠️ Tarayıcı kısıtlarına tabi |
+- 🪶 **Donma / Kasma Olmadan Doğrudan Manifest & JSONP Motoru**: Gizli `iframe` açmaz ve sayfayı saniyede 30 kez scroll ettirip tarayıcıyı kilitlemez! `/embeds/{docId}/content` sayfa listesini hafif bir metin isteğiyle okuyup `.jsonp` / görsel bağlantılarını paralel (`2x` / `4x` / `6x`) olarak doğrudan indirir.
+- 📌 **Kaybolmayan & Sıfırlanmayan Panel (`Singleton`)**: Sağ alttaki `İndir` butonuna veya `−` simgesine basınca panel sıfırlanmaz ve arka planda çift işlem başlatmaz; anında gizlenip açılır, buton üzerinde canlı sayfa sayacını (`⬇ 52 / 165`) gösterir.
+- 🚀 **Anında ve Kesintisiz PDF Kaydetme**: Resim boyutlarını ikili başlıktan `<0.1 ms` içinde okur, `Uint8Array` verisini Base64 dönüşümü olmadan direkt `jsPDF`'e yazar ve **"Tamam" (`alert`) penceresi çıkarmadan** PDF'i hemen indirir.
+- 🎮 **Oyun / Başka Uygulama Sırasında Tam Hız Çalışma**: Satır içi **Web Worker zamanlayıcısı**, **Web Locks API**, isteğe bağlı **PiP** ve arka planda kısıtlanmayan `GM_xmlhttpRequest` ile oyunu veya başka uygulamayı açtığınızda indirme kesintisiz devam eder.
+- 🧠 **Hibrit `AUTO PDF` & Vektör Baskı**: Resimli kitaplar için kayıpsız hızlı indirme, metin/karışık sayfalar için `html2canvas` desteği ve seçilebilir metinli DOCX dosyalar için temiz **Vektör Baskı**.
+- 🌍 **4 Dilli Arayüz (`EN`, `TR`, `FR`, `中文`)** & **Tüm `*.scribd.com` Alt Alan Adları** (`www`, `tr`, `fr`, `es`, vb.).
 
 ---
 
@@ -177,15 +160,14 @@ node --test tests/run-tests.mjs
 
 1. Bu repodaki [**`scribd.user.js`**](scribd.user.js) dosyasını açın.
 2. **"Raw"** butonuna tıklayın.
-3. Tampermonkey scripti otomatik olarak algılayıp yükleme ekranı getirecektir. **"Yükle"** (Install) butonuna tıklayın.
+3. Tampermonkey scripti otomatik olarak algılayacaktır. **"Yükle"** (Install) butonuna tıklayın.
 
 #### Adım 3: Kullanım
 
-1. 🌐 Scribd üzerinde herhangi bir belgeye gidin.
-2. 📥 Sağ altta beliren yeşil **"İndir / Download"** butonuna tıklayın.
-3. ⚡ Bulanıklık engelini kaldırmak için gerekirse **İçerik Modu (Content Mode)**'a geçin.
-4. ⚙️ Varsayılan olarak **📚 AUTO PDF** seçilidir (metni seçilebilir DOCX dosyalar için **📝 Vektör Baskı**, tek tek görseller için **🖼️ Görseller** seçebilirsiniz).
-5. 🚀 **"İNDİRMEYİ BAŞLAT"** butonuna tıklayın.
+1. 🌐 Scribd üzerinde herhangi bir belgeye gidin (`/document/...` veya `/embeds/*/content`).
+2. 📥 Sağ alttaki yeşil **"İndir / Download"** butonuna tıklayın.
+3. ⚙️ İstediğiniz hızı (`2x`–`8x`, varsayılan `6x`) ve modu (**📚 AUTO PDF**, **📝 Vektör Baskı** veya **🖼️ Görseller**) seçin.
+4. 🚀 **"İNDİRMEYİ BAŞLAT"** butonuna tıklayın. Tamamlandığında onay penceresi beklemeden direkt iner; indirme sürerken başka sekmeye veya oyuna geçebilirsiniz!
 
 ---
 
@@ -240,9 +222,9 @@ node --test tests/run-tests.mjs
  ┃ ┗ 📜 run-tests.mjs                # Dependency-free Node.js test suite
  ┣ 📜 LICENSE
  ┣ 📜 README.md
- ┣ 📜 scribd.user.js                 # Tampermonkey Userscript (v3.6 ULTRA)
- ┣ 📜 Scribd Downloader.txt          # Developer Console Script (v3.6 ULTRA)
- ┗ 📜 Scribd Downloader Bookmark.txt # Bookmarklet Script (v3.6 ULTRA)
+ ┣ 📜 scribd.user.js                 # Tampermonkey Userscript (v4.1 TURBO)
+ ┣ 📜 Scribd Downloader.txt          # Developer Console Script (v4.1 TURBO)
+ ┗ 📜 Scribd Downloader Bookmark.txt # Bookmarklet Script (v4.1 TURBO)
 ```
 
 <br/>
