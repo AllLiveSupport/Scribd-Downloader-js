@@ -1,0 +1,23 @@
+name: CI
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Syntax check userscript
+        run: node --check scribd.user.js
+      - name: Verify build synchronization
+        run: node scripts/build.mjs --check
+      - name: Run automated test suite
+        run: node --test tests/run-tests.mjs
+

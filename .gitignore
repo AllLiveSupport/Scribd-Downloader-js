@@ -1,7 +1,25 @@
 # Memory bank (Local AI documentation only - not for repo)
 memory-bank/
 
+# Dependencies & Node artifacts
+node_modules/
+coverage/
+.nyc_output/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# Environment & local secrets
+.env
+.env.*
+
 # OS / Editor temporary files
 .DS_Store
 Thumbs.db
 *~
+*.swp
+*.swo
+.vscode/
+.idea/
+tmp/
+*.tmp
